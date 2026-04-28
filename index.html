@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dot Voting - ABCD版</title>
+  <script src="https://miro.com/app/static/sdk/v2/miro.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f5f5f7;
+      padding: 16px;
+      min-height: 100vh;
+      width: 320px;
+    }
+    h1 {
+      text-align: center;
+      color: #333;
+      margin-bottom: 6px;
+      font-size: 20px;
+    }
+    .subtitle {
+      text-align: center;
+      color: #666;
+      margin-bottom: 20px;
+      font-size: 13px;
+    }
+    .dots-panel {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+      padding: 16px;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    .dot-btn {
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      border: 3px solid transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      font-weight: bold;
+      color: white;
+      cursor: pointer;
+      transition: all 0.2s;
+      user-select: none;
+      position: relative;
+    }
+    .dot-btn:hover {
+      transform: scale(1.1);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+    }
+    .dot-btn:active {
+      transform: scale(0.95);
+    }
+    .dot-label {
+      position: absolute;
+      bottom: -20px;
+      font-size: 11px;
+      color: #666;
+      font-weight: normal;
+      white-space: nowrap;
+    }
+    .dot-a { background: #9aa0a6; }
+    .dot-b { background: #81c995; }
+    .dot-c { background: #8ab4f8; }
+    .dot-d { background: #fde293; color: #333; }
+    .dot-e { background: #fbbc04; color: #333; }
+    .dot-f { background: #f28b82; }
+    .dot-g { background: #c58af9; }
+    .dot-h { background: #ff8bcb; }
+
+    .instructions {
+      background: white;
+      border-radius: 10px;
+      padding: 14px;
+      margin-top: 16px;
+    }
+    .instructions h3 {
+      color: #333;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+    .instructions ol {
+      padding-left: 18px;
+      color: #555;
+      line-height: 1.7;
+      font-size: 12px;
+    }
+    .status {
+      text-align: center;
+      padding: 10px;
+      margin-top: 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      display: none;
+    }
+    .status.success {
+      background: #e6f4ea;
+      color: #1e8e3e;
+      display: block;
+    }
+    .status.error {
+      background: #fce8e6;
+      color: #d93025;
+      display: block;
+    }
+    .loading {
+      text-align: center;
+      color: #666;
+      padding: 20px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <h1>🎯 Dot Voting</h1>
+  <p class="subtitle">点击圆点放置到画布</p>
+  
+  <div id="loading" class="loading">正在连接 Miro...</div>
+  
+  <div class="dots-panel" id="dotsPanel" style="display:none;">
+    <!-- 圆点由 JS 生成 -->
+  </div>
+
+  <div id="status" class="status"></div>
+
+  <div class="instructions" id="instructions" style="display:none;">
+    <h3>📖 使用说明</h3>
+    <ol>
+      <li>点击上方任意圆点</li>
+      <li>标记自动出现在画布中央</li>
+      <li>在画布上拖拽移动标记</li>
+      <li>标记是标准 Shape，可自由编辑</li>
+    </ol>
+  </div>
+
+  <script>
+    // 标记配置
+    const DOTS_CONFIG = [
+      { label: 'A', color: '#9aa0a6', textColor: '#ffffff', desc: '待定' },
+      { label: 'B', color: '#81c995', textColor: '#ffffff', desc: '同意' },
+      { label: 'C', color: '#8ab4f8', textColor: '#ffffff', desc: '建议' },
+      { label: 'D', color: '#fde293', textColor: '#333333', desc: '疑问' },
+      { label: 'E', color: '#fbbc04', textColor: '#333333', desc: '优先' },
+      { label: 'F', color: '#f28b82', textColor: '#ffffff', desc: '反对' },
+      { label: 'G', color: '#c58af9', textColor: '#ffffff', desc: '创意' },
+      { label: 'H', color: '#ff8bcb', textColor: '#ffffff', desc: '认可' },
+    ];
+
+    // 初始化
+    async function init() {
+      try {
+        await miro.board.ui.on('icon:click', async () => {
+          await miro.board.ui.openPanel({url: '/'});
+        });
+
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('dotsPanel').style.display = 'flex';
+        document.getElementById('instructions').style.display = 'block';
+        
+        renderDots();
+        showStatus('✅ 已连接到 Miro', 'success');
+      } catch (err) {
+        document.getElementById('loading').textContent = '连接失败：' + err.message;
+        showStatus('❌ 连接失败：' + err.message, 'error');
+        console.error(err);
+      }
+    }
+
+    // 渲染圆点
+    function renderDots() {
+      const panel = document.getElementById('dotsPanel');
+      DOTS_CONFIG.forEach(dot => {
+        const btn = document.createElement('div');
+        btn.className = 'dot-btn dot-' + dot.label.toLowerCase();
+        btn.innerHTML = dot.label + '<span class="dot-label">' + dot.desc + '</span>';
+        btn.style.backgroundColor = dot.color;
+        btn.style.color = dot.textColor;
+        btn.style.borderColor = dot.color;
+        btn.addEventListener('click', () => createDot(dot));
+        panel.appendChild(btn);
+      });
+    }
+
+    // 在画布创建标记
+    async function createDot(config) {
+      try {
+        const viewport = await miro.board.viewport.get();
+        const x = viewport.x + viewport.width / 2;
+        const y = viewport.y + viewport.height / 2;
+
+        const shape = await miro.board.createShape({
+          shape: 'circle',
+          width: 100,
+          height: 100,
+          x: x,
+          y: y,
+          style: {
+            fillColor: config.color,
+            fontFamily: 'Inter',
+            fontSize: 40,
+            textAlign: 'center',
+            textAlignVertical: 'middle',
+            color: config.textColor,
+            borderWidth: 3,
+            borderColor: config.color,
+            borderOpacity: 1,
+            borderStyle: 'normal',
+          },
+          content: '<p><strong>' + config.label + '</strong></p>',
+        });
+
+        // 添加标签
+        const tag = await miro.board.createTag({
+          title: config.desc,
+          color: 'blue',
+        });
+        await miro.board.sync(shape);
+        shape.tagIds = [tag.id];
+        await shape.sync();
+
+        showStatus('✅ 已放置 ' + config.label + ' - ' + config.desc, 'success');
+        await miro.board.select({ id: shape.id });
+
+      } catch (err) {
+        showStatus('❌ 放置失败：' + err.message, 'error');
+        console.error(err);
+      }
+    }
+
+    // 显示状态
+    function showStatus(msg, type) {
+      const status = document.getElementById('status');
+      status.textContent = msg;
+      status.className = 'status ' + type;
+      setTimeout(() => { status.className = 'status'; }, 2500);
+    }
+
+    // 启动
+    init();
+  </script>
+</body>
+</html>
